@@ -228,6 +228,7 @@
     .modal-message { font-size:14px; color:rgba(255,255,255,.8); line-height:1.5; padding:12px; background:rgba(0,0,0,.2); border-radius:var(--r-md); margin-bottom:24px; border:1px solid rgba(255,255,255,.05); }
     .modal-btn { background:linear-gradient(135deg,var(--gold),var(--gold-dk)); color:var(--navy); border:none; width:100%; padding:14px; border-radius:var(--r-lg); font-family:inherit; font-weight:700; font-size:15px; cursor:pointer; box-shadow:0 4px 12px rgba(245,158,11,.3); transition:transform .2s; }
     .modal-btn:active { transform:scale(.97); }
+    .modal-actions { display:flex; flex-direction:column; gap:10px; }
 
     /* Additional Seat Info */
     .as-section {
@@ -340,7 +341,10 @@
     <div class="modal-title" id="modal-title">Berhasil!</div>
     <div class="modal-message" id="modal-message">—</div>
     <div id="as-section" class="as-section" style="display:none"></div>
-    <button class="modal-btn" onclick="closeModal()">Lanjut Scan</button>
+    <div class="modal-actions">
+      <button class="modal-btn" id="modal-retry-btn" style="display:none" onclick="retryScan()">🔄 Ulangi Scan</button>
+      <button class="modal-btn" id="modal-ok-btn" onclick="closeModal()">OKE</button>
+    </div>
   </div>
 </div>
 
@@ -359,14 +363,14 @@
 // ═══════════════════════════════════════════════
 //  KONFIGURASI
 // ═══════════════════════════════════════════════
-const GAS_URL     = 'https://script.google.com/macros/s/AKfycbw-828comuxZRyJ_PUJex__XFFEyrW22KGjadvqX39FqazwvxT6itnZYWhTyY729WMdyw/exec';
+const GAS_URL     = 'https://script.google.com/macros/s/AKfycbyVtoD-jfeKPejjiLrDP3wACWxhQRgKTie6sDFLER2wlDkB2JCnv3ly-SLgyEsjQBkT/exec';
 const STORAGE_KEY = 'wisuda_scan_count';
 
 // ── STATE ────────────────────────────────────────
 let scanIndex    = {};   // { id: { nama, status, row, sheetName } }
 let indexLoaded  = false;
 let isProcessing = false;
-let modalTimeout;
+let lastScanId   = null;  // ID scan terakhir, untuk fitur "Ulangi Scan"
 let scanCount    = parseInt(localStorage.getItem(STORAGE_KEY) || '0');
 
 // ── REFS ─────────────────────────────────────────
@@ -585,10 +589,17 @@ function showModal(icon, title, message, type, asData) {
     asSection.style.display = 'none';
   }
 
-  clearTimeout(modalTimeout);
-  // Auto close 5 detik jika ada AS info (lebih lama untuk dibaca), 2.8 detik biasa
-  const autoClose = (asData && asData.total > 0) ? 5000 : 2800;
-  modalTimeout = setTimeout(() => closeModal(), autoClose);
+  // Tampilkan tombol "Ulangi Scan" hanya saat error; OKE jadi tombol sekunder
+  const retryBtn = document.getElementById('modal-retry-btn');
+  const okBtn    = document.getElementById('modal-ok-btn');
+  if (type === 'error') {
+    retryBtn.style.display = 'block';
+    okBtn.className = 'modal-btn ghost';
+  } else {
+    retryBtn.style.display = 'none';
+    okBtn.className = 'modal-btn';
+  }
+  // Popup TIDAK menutup otomatis — hanya ditutup lewat tombol OKE / Ulangi Scan
 }
 
 function closeModal() {
@@ -596,6 +607,13 @@ function closeModal() {
   document.getElementById('scan-line').style.display = 'block';
   setStatus('Kamera aktif — siap scan');
   isProcessing = false;
+}
+
+// Ulangi proses scan dengan ID terakhir (kirim ulang ke server)
+function retryScan() {
+  const id = lastScanId;
+  closeModal();
+  if (id) onScanSuccess(id);
 }
 
 function confirmReset() { document.getElementById('reset-modal').classList.add('active'); }
@@ -613,6 +631,7 @@ async function onScanSuccess(decodedText) {
 
   triggerFlash();
   const id = decodedText.trim();
+  lastScanId = id;
 
   // ══ VALIDASI LOKAL (0ms, tanpa internet) ══
   if (indexLoaded) {
